@@ -1,0 +1,1 @@
+from .tallermecapp import app
