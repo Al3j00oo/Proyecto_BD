@@ -46,6 +46,7 @@ class InventarioState(rx.State):
                     "stock_actual": r.stock_actual,
                     "stock_minimo": r.stock_minimo,
                     "stock_bajo": r.stock_bajo,
+                    "id_proveedor": r.id_proveedor,
                     "proveedor": r.proveedor.nombre,
                 }
                 for r in rows
@@ -107,6 +108,7 @@ class InventarioState(rx.State):
         self.form_precio = str(rep["precio_unitario"])
         self.form_stock_actual = str(rep["stock_actual"])
         self.form_stock_minimo = str(rep["stock_minimo"])
+        self.form_id_proveedor = str(rep["id_proveedor"])
         self.cargar_proveedores()
         self.modal_abierto = True
 
@@ -129,6 +131,9 @@ class InventarioState(rx.State):
         if not self.form_codigo or not self.form_nombre or not self.form_precio:
             self.error = "Código, nombre y precio son obligatorios."
             return
+        if not self.form_id_proveedor:
+            self.error = "Debes seleccionar un proveedor."
+            return
         db = SessionLocal()
         try:
             if self.modo_edicion:
@@ -141,8 +146,7 @@ class InventarioState(rx.State):
                     r.precio_unitario = float(self.form_precio)
                     r.stock_actual = int(self.form_stock_actual or 0)
                     r.stock_minimo = int(self.form_stock_minimo or 0)
-                    if self.form_id_proveedor:
-                        r.id_proveedor = int(self.form_id_proveedor)
+                    r.id_proveedor = int(self.form_id_proveedor)
                     db.commit()
             else:
                 nuevo = Repuesto(
@@ -158,7 +162,11 @@ class InventarioState(rx.State):
                 db.add(nuevo)
                 db.commit()
             self.modal_abierto = False
+            self.error = ""
             self.cargar_repuestos()
+        except ValueError:
+            db.rollback()
+            self.error = "Precio, stock y proveedor deben tener valores válidos."
         except Exception as e:
             db.rollback()
             self.error = f"Error: {str(e)}"

@@ -6,11 +6,25 @@ SIDEBAR_ITEMS = [
     ("Clientes",    "/clientes",    "users"),
     ("Vehículos",   "/vehiculos",   "car"),
     ("Órdenes",     "/ordenes",     "clipboard-list"),
+    ("Servicios",   "/servicios",   "wrench"),
     ("Inventario",  "/inventario",  "package"),
     ("Proveedores", "/proveedores", "truck"),
     ("Facturación", "/facturacion", "receipt"),
     ("Reportes",    "/reportes",    "bar-chart-2"),
 ]
+
+
+def _puede_ver_ruta(ruta: str):
+    es_admin = AuthState.usuario_rol == "administrador"
+    es_recep = AuthState.usuario_rol == "recepcionista"
+    es_mecanico = AuthState.usuario_rol == "mecanico"
+
+    if ruta in ["/dashboard", "/reportes", "/proveedores"]:
+        return es_admin
+    if ruta in ["/clientes", "/facturacion"]:
+        return es_admin | es_recep
+    # Rutas operativas disponibles para todos los roles autenticados.
+    return es_admin | es_recep | es_mecanico
 
 ESTADO_COLORES = {
     "pendiente":   "yellow",
@@ -75,24 +89,27 @@ def sidebar() -> rx.Component:
             ),
             rx.vstack(
                 *[
-                    rx.link(
-                        rx.hstack(
-                            rx.icon(item[2], size=18),
-                            rx.text(item[0], size="2"),
-                            spacing="3",
-                            align="center",
+                    rx.cond(
+                        _puede_ver_ruta(item[1]),
+                        rx.link(
+                            rx.hstack(
+                                rx.icon(item[2], size=18),
+                                rx.text(item[0], size="2"),
+                                spacing="3",
+                                align="center",
+                            ),
+                            href=item[1],
+                            color="rgba(255,255,255,0.85)",
+                            _hover={
+                                "color": "white",
+                                "background": "rgba(255,255,255,0.12)",
+                                "border_radius": "8px",
+                            },
+                            padding="0.6em 1em",
+                            width="100%",
+                            text_decoration="none",
+                            transition="all 0.15s",
                         ),
-                        href=item[1],
-                        color="rgba(255,255,255,0.85)",
-                        _hover={
-                            "color": "white",
-                            "background": "rgba(255,255,255,0.12)",
-                            "border_radius": "8px",
-                        },
-                        padding="0.6em 1em",
-                        width="100%",
-                        text_decoration="none",
-                        transition="all 0.15s",
                     )
                     for item in SIDEBAR_ITEMS
                 ],

@@ -2,6 +2,7 @@ import reflex as rx
 from typing import Any
 from tallermecapp.database import SessionLocal
 from tallermecapp.models import Cliente
+from tallermecapp.state.auth import AuthState
 
 
 class ClienteState(rx.State):
@@ -20,7 +21,13 @@ class ClienteState(rx.State):
     form_correo: str = ""
     form_direccion: str = ""
 
-    def cargar_clientes(self):
+    async def cargar_clientes(self):
+        auth = await self.get_state(AuthState)
+        if not auth.autenticado:
+            return rx.redirect("/")
+        if auth.usuario_rol not in ["administrador", "recepcionista"]:
+            return rx.redirect(auth.ruta_inicio())
+
         db = SessionLocal()
         try:
             q = db.query(Cliente)
@@ -47,9 +54,9 @@ class ClienteState(rx.State):
         finally:
             db.close()
 
-    def set_busqueda(self, valor: str):
+    async def set_busqueda(self, valor: str):
         self.busqueda = valor
-        self.cargar_clientes()
+        await self.cargar_clientes()
 
     def set_form_tipo_documento(self, valor: str):
         self.form_tipo_documento = valor
@@ -103,7 +110,7 @@ class ClienteState(rx.State):
         self.form_direccion = ""
         self.error = ""
 
-    def guardar_cliente(self):
+    async def guardar_cliente(self):
         if not self.form_documento or not self.form_nombre or not self.form_apellido:
             self.error = "Documento, nombre y apellido son obligatorios."
             return
@@ -133,21 +140,21 @@ class ClienteState(rx.State):
                 db.add(nuevo)
                 db.commit()
             self.modal_abierto = False
-            self.cargar_clientes()
+            await self.cargar_clientes()
         except Exception as e:
             db.rollback()
             self.error = f"Error al guardar: {str(e)}"
         finally:
             db.close()
 
-    def eliminar_cliente(self, id_cliente: int):
+    async def eliminar_cliente(self, id_cliente: int):
         db = SessionLocal()
         try:
             c = db.query(Cliente).get(id_cliente)
             if c:
                 db.delete(c)
                 db.commit()
-            self.cargar_clientes()
+            await self.cargar_clientes()
         except Exception as e:
             db.rollback()
             self.error = f"No se puede eliminar: {str(e)}"

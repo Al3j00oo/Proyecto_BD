@@ -3,6 +3,7 @@ from typing import Any
 from datetime import date, timedelta
 from tallermecapp.database import SessionLocal
 from tallermecapp.models import OrdenServicio, Factura, Repuesto, Cliente, Pago
+from tallermecapp.state.auth import AuthState
 from sqlalchemy import func
 
 
@@ -15,7 +16,13 @@ class DashboardState(rx.State):
     repuestos_stock_bajo: int = 0
     ultimas_ordenes: list[dict[str, Any]] = []
 
-    def cargar_dashboard(self):
+    async def cargar_dashboard(self):
+        auth = await self.get_state(AuthState)
+        if not auth.autenticado:
+            return rx.redirect("/")
+        if auth.usuario_rol != "administrador":
+            return rx.redirect(auth.ruta_inicio())
+
         db = SessionLocal()
         try:
             hoy = date.today()

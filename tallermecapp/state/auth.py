@@ -18,6 +18,15 @@ class AuthState(rx.State):
     def set_form_contrasena(self, valor: str):
         self.form_contrasena = valor
 
+    def ruta_inicio(self) -> str:
+        if self.usuario_rol == "administrador":
+            return "/dashboard"
+        if self.usuario_rol == "recepcionista":
+            return "/ordenes"
+        if self.usuario_rol == "mecanico":
+            return "/servicios"
+        return "/"
+
     def login(self):
         correo = self.form_correo.strip()
         contrasena = self.form_contrasena
@@ -34,7 +43,7 @@ class AuthState(rx.State):
                 self.autenticado = True
                 self.error_login = ""
                 self.form_contrasena = ""
-                return rx.redirect("/dashboard")
+                return rx.redirect(self.ruta_inicio())
             else:
                 self.error_login = "Correo o contraseña incorrectos."
         finally:
@@ -50,3 +59,15 @@ class AuthState(rx.State):
     def requerir_auth(self):
         if not self.autenticado:
             return rx.redirect("/")
+
+    def requerir_admin(self):
+        if not self.autenticado:
+            return rx.redirect("/")
+        if self.usuario_rol != "administrador":
+            return rx.redirect(self.ruta_inicio())
+
+    def requerir_admin_o_recepcionista(self):
+        if not self.autenticado:
+            return rx.redirect("/")
+        if self.usuario_rol not in ["administrador", "recepcionista"]:
+            return rx.redirect(self.ruta_inicio())

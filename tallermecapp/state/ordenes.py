@@ -3,6 +3,7 @@ from typing import Any
 from datetime import date
 from tallermecapp.database import SessionLocal
 from tallermecapp.models import OrdenServicio, Cliente, Vehiculo, Usuario
+from tallermecapp.state.auth import AuthState
 
 
 class OrdenState(rx.State):
@@ -12,8 +13,8 @@ class OrdenState(rx.State):
     modal_abierto: bool = False
     error: str = ""
 
-    clientes_opciones: list[dict[str, str]] = []
-    vehiculos_opciones: list[dict[str, str]] = []
+    clientes_opciones: list[str] = []
+    vehiculos_opciones: list[str] = []
 
     form_codigo: str = ""
     form_fecha_ingreso: str = str(date.today())
@@ -25,6 +26,31 @@ class OrdenState(rx.State):
     form_id_vehiculo: str = ""
     form_id_usuario_recep: str = ""
 
+    @staticmethod
+    def _normalizar_busqueda(valor: str) -> str:
+        return (
+            (valor or "")
+            .strip()
+            .lower()
+            .replace(" ", "")
+            .replace("-", "/")
+            .replace(".", "/")
+        )
+
+    @staticmethod
+    def _formatos_fecha_busqueda(fecha: date | None) -> list[str]:
+        if not fecha:
+            return []
+        return [
+            fecha.strftime("%Y-%m-%d"),
+            fecha.strftime("%d/%m/%Y"),
+            fecha.strftime("%d-%m-%Y"),
+            fecha.strftime("%d/%m"),
+            fecha.strftime("%d-%m"),
+            f"{fecha.day}/{fecha.month}",
+            f"{fecha.day}-{fecha.month}",
+        ]
+
     def cargar_ordenes(self):
         db = SessionLocal()
         try:
@@ -35,15 +61,23 @@ class OrdenState(rx.State):
             )
             if self.filtro_estado != "todos":
                 q = q.filter(OrdenServicio.estado == self.filtro_estado)
-            if self.busqueda:
-                term = f"%{self.busqueda}%"
-                q = q.filter(
-                    OrdenServicio.codigo_orden.ilike(term)
-                    | Cliente.nombre.ilike(term)
-                    | Cliente.apellido.ilike(term)
-                    | Vehiculo.placa.ilike(term)
-                )
             rows = q.order_by(OrdenServicio.fecha_ingreso.desc()).all()
+
+            if self.busqueda:
+                term = self._normalizar_busqueda(self.busqueda)
+                rows = [
+                    o for o in rows
+                    if term in self._normalizar_busqueda(" | ".join([
+                        o.codigo_orden or "",
+                        o.cliente.nombre if o.cliente and o.cliente.nombre else "",
+                        o.cliente.apellido if o.cliente and o.cliente.apellido else "",
+                        o.vehiculo.placa if o.vehiculo and o.vehiculo.placa else "",
+                        *self._formatos_fecha_busqueda(o.fecha_ingreso),
+                        *self._formatos_fecha_busqueda(o.fecha_estimada_entrega),
+                        *self._formatos_fecha_busqueda(o.fecha_salida),
+                    ]))
+                ]
+
             self.ordenes = [
                 {
                     "id_orden": o.id_orden,
@@ -68,7 +102,7 @@ class OrdenState(rx.State):
         db = SessionLocal()
         try:
             self.clientes_opciones = [
-                {"value": str(c.id_cliente), "label": c.nombre_completo}
+                f"{c.id_cliente} - {c.nombre_completo}"
                 for c in db.query(Cliente).order_by(Cliente.apellido).all()
             ]
         finally:
@@ -88,6 +122,13 @@ class OrdenState(rx.State):
     def set_form_id_vehiculo(self, valor: str):
         self.form_id_vehiculo = valor
 
+    def set_form_id_cliente(self, valor: str):
+        self.cargar_vehiculos_cliente(valor)
+
+    @staticmethod
+    def _extraer_id(valor: str) -> str:
+        return valor.split(" - ", 1)[0].strip() if valor else ""
+
     def set_form_km_ingreso(self, valor: str):
         self.form_km_ingreso = valor
 
@@ -98,19 +139,30 @@ class OrdenState(rx.State):
         self.form_diagnostico = valor
 
     def cargar_vehiculos_cliente(self, id_cliente: str):
-        self.form_id_cliente = id_cliente
+        self.form_id_cliente = id_cliente or ""
+        self.form_id_vehiculo = ""
+        self.vehiculos_opciones = []
+        cliente_id_txt = self._extraer_id(id_cliente)
+        if not cliente_id_txt:
+            return
         db = SessionLocal()
         try:
+            cliente_id = int(cliente_id_txt)
             self.vehiculos_opciones = [
-                {"value": str(v.id_vehiculo), "label": f"{v.placa} — {v.marca} {v.modelo}"}
-                for v in db.query(Vehiculo).filter(Vehiculo.id_cliente == int(id_cliente)).all()
+                f"{v.id_vehiculo} - {v.placa} — {v.marca} {v.modelo}"
+                for v in db.query(Vehiculo).filter(Vehiculo.id_cliente == cliente_id).all()
             ]
+        except ValueError:
+            self.error = "Cliente inválido."
         finally:
             db.close()
 
     def abrir_modal(self):
         self.modal_abierto = True
         self.error = ""
+        self.form_id_cliente = ""
+        self.form_id_vehiculo = ""
+        self.vehiculos_opciones = []
         self.cargar_opciones()
         db = SessionLocal()
         try:
@@ -128,24 +180,66 @@ class OrdenState(rx.State):
         self.modal_abierto = False
 
     def guardar_orden(self):
-        if not self.form_id_cliente or not self.form_id_vehiculo:
+        id_cliente = self._extraer_id(self.form_id_cliente)
+        id_vehiculo = self._extraer_id(self.form_id_vehiculo)
+        if not id_cliente or not id_vehiculo:
             self.error = "Selecciona cliente y vehículo."
             return
+        try:
+            km_ingreso = int(self.form_km_ingreso or 0)
+        except ValueError:
+            self.error = "El kilometraje de ingreso es inválido."
+            return
+
+        if km_ingreso < 0:
+            self.error = "El kilometraje de ingreso no puede ser negativo."
+            return
+        try:
+            fecha_ingreso = date.fromisoformat(self.form_fecha_ingreso)
+        except ValueError:
+            self.error = "La fecha de ingreso es inválida."
+            return
+
+        hoy = date.today()
+        if fecha_ingreso > hoy:
+            self.error = "La fecha de ingreso no puede ser superior a la fecha actual."
+            return
+
+        fecha_estimada = None
+        if self.form_fecha_estimada:
+            try:
+                fecha_estimada = date.fromisoformat(self.form_fecha_estimada)
+            except ValueError:
+                self.error = "La fecha estimada de entrega es inválida."
+                return
+
+            if fecha_estimada < fecha_ingreso:
+                self.error = "La fecha estimada de entrega no puede ser anterior a la fecha de ingreso."
+                return
         db = SessionLocal()
         try:
+            vehiculo = db.query(Vehiculo).get(int(id_vehiculo))
+            if not vehiculo:
+                self.error = "Vehículo no encontrado."
+                return
+            if km_ingreso < int(vehiculo.kilometraje_actual or 0):
+                self.error = "El km de ingreso no puede ser menor al kilometraje actual del vehículo."
+                return
+
             recep = db.query(Usuario).filter(Usuario.rol == "recepcionista").first()
             nueva = OrdenServicio(
                 codigo_orden=self.form_codigo,
-                fecha_ingreso=date.fromisoformat(self.form_fecha_ingreso),
-                kilometraje_ingreso=int(self.form_km_ingreso or 0),
-                fecha_estimada_entrega=date.fromisoformat(self.form_fecha_estimada) if self.form_fecha_estimada else None,
+                fecha_ingreso=fecha_ingreso,
+                kilometraje_ingreso=km_ingreso,
+                fecha_estimada_entrega=fecha_estimada,
                 estado="pendiente",
                 diagnostico_inicial=self.form_diagnostico,
                 observaciones=self.form_observaciones,
-                id_cliente=int(self.form_id_cliente),
-                id_vehiculo=int(self.form_id_vehiculo),
+                id_cliente=int(id_cliente),
+                id_vehiculo=int(id_vehiculo),
                 id_usuario_recep=recep.id_usuario if recep else 1,
             )
+            vehiculo.kilometraje_actual = km_ingreso
             db.add(nueva)
             db.commit()
             self.modal_abierto = False
@@ -156,15 +250,21 @@ class OrdenState(rx.State):
         finally:
             db.close()
 
-    def cambiar_estado(self, id_orden: int, nuevo_estado: str):
+    async def cambiar_estado(self, id_orden: int, nuevo_estado: str):
+        auth = await self.get_state(AuthState)
         db = SessionLocal()
         try:
             o = db.query(OrdenServicio).get(id_orden)
             if o:
-                o.estado = nuevo_estado
-                if nuevo_estado == "finalizada":
-                    o.fecha_salida = date.today()
-                db.commit()
+                if nuevo_estado == "en_proceso":
+                    if auth.usuario_rol not in ["administrador", "recepcionista"]:
+                        self.error = "Solo administrador o recepcionista pueden iniciar la orden."
+                        return
+                    o.estado = nuevo_estado
+                    db.commit()
+                elif nuevo_estado == "finalizada":
+                    self.error = "La orden debe finalizarla el mecánico desde Servicios."
+                    return
             self.cargar_ordenes()
         finally:
             db.close()

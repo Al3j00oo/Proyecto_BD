@@ -52,6 +52,7 @@ def form_repuesto() -> rx.Component:
                     lambda p: rx.select.item(p["label"], value=p["value"])
                 ),
                 placeholder="Selecciona proveedor",
+                value=InventarioState.form_id_proveedor,
                 on_change=InventarioState.set_form_id_proveedor,
                 width="100%",
             ),
