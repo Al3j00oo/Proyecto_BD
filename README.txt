@@ -41,22 +41,6 @@ Contraseña: (el hash en la BD es ilustrativo; cambia el campo
              contrasena del admin por tu contraseña en texto plano
              mientras implementas bcrypt)
 
-NOTA SOBRE CONTRASEÑAS
------------------------
-El campo contrasena está preparado para guardar hashes bcrypt.
-Para las pruebas, puedes actualizar el campo directamente en MySQL:
-
-  UPDATE USUARIO
-  SET contrasena = 'mi_clave_prueba'
-  WHERE correo = 'admin@tallermec.co';
-
-Y en state/auth.py la validación ya compara el campo directamente.
-Cuando vayas a producción, integra bcrypt así:
-
-  pip install bcrypt
-
-  En guardar: bcrypt.hashpw(clave.encode(), bcrypt.gensalt())
-  En login:   bcrypt.checkpw(clave.encode(), hash_guardado)
 
 ESTRUCTURA DEL PROYECTO
 ------------------------
@@ -83,4 +67,4 @@ tallermecapp/
       __init__.py        Sidebar, layout, componentes reutilizables
   rxconfig.py            Configuración de Reflex
   requirements.txt       Dependencias Python
-  .env                   Variables de entorno (NO subir a Git)
+  .env                   Variables de entorno
